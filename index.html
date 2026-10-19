@@ -679,30 +679,93 @@ function renderDocumentos() {
       var fecha = document.getElementById('doc-fecha').value;
       var archivoInput = document.getElementById('doc-archivo');
       var msgBox = document.getElementById('doc-form-msg');
+
       msgBox.innerHTML = '';
 
-      if (!titulo || !fecha || !archivoInput.files.length) { msgBox.innerHTML = '<div class="error-msg">Completa título, fecha de emisión y selecciona un PDF.</div>'; return; }
+      if (!titulo || !fecha || !archivoInput.files.length) {
+        msgBox.innerHTML = '<div class="error-msg">Completa título, fecha de emisión y selecciona un PDF.</div>';
+        return;
+      }
+
       var file = archivoInput.files[0];
-      if (file.type !== 'application/pdf') { msgBox.innerHTML = '<div class="error-msg">Solo se permiten archivos PDF.</div>'; return; }
+
+      if (file.type !== 'application/pdf') {
+        msgBox.innerHTML = '<div class="error-msg">Solo se permiten archivos PDF.</div>';
+        return;
+      }
 
       var reader = new FileReader();
+
       reader.onload = function () {
-        var base64 = reader.result.split(',')[1];
         var btn = document.getElementById('btn-subir-doc');
-        btn.disabled = true; btn.textContent = 'Subiendo...';
-        apiPost('subirDocumento', { programa: programa, mes: mes, titulo: titulo, fechaEmision: fecha, dniArea: state.usuario.dni, fileBase64: base64, fileName: file.name, mimeType: file.type }).then(function (res) {
-          btn.disabled = false; btn.textContent = 'Subir documento';
-          if (res.ok) {
-            mostrarToast('Documento subido correctamente.', 'exito'); archivoInput.value = '';
-            document.getElementById(archivoInput.id + '-nombre').textContent = 'Ningún archivo seleccionado';
-            document.getElementById(archivoInput.id + '-nombre').className = 'file-nombre';
-            cargarDocs();
-          } else msgBox.innerHTML = '<div class="error-msg">' + escapeHtml(res.error || 'No se pudo subir el documento.') + '</div>';
-        }).catch(function (err) {
-          btn.disabled = false; btn.textContent = 'Subir documento';
-          msgBox.innerHTML = '<div class="error-msg">Error de conexión: ' + escapeHtml(err.message || err) + '</div>';
-        });
+        btn.disabled = true;
+        btn.textContent = 'Subiendo...';
+
+        try {
+          var resultado = reader.result;
+          if (!resultado || resultado.indexOf(',') === -1) {
+            throw new Error('No se pudo convertir el PDF para enviarlo.');
+          }
+
+          var base64 = resultado.split(',')[1];
+          if (!base64) {
+            throw new Error('El PDF no contiene datos válidos.');
+          }
+
+          apiPost('subirDocumento', {
+            programa: programa,
+            mes: mes,
+            titulo: titulo,
+            fechaEmision: fecha,
+            dniArea: state.usuario.dni,
+            fileBase64: base64,
+            fileName: file.name,
+            mimeType: 'application/pdf'
+          }).then(function (res) {
+
+            console.log('Respuesta subirDocumento:', res);
+
+            btn.disabled = false;
+            btn.textContent = 'Subir documento';
+
+            if (res && res.ok === true) {
+              mostrarToast('Documento subido correctamente.', 'exito');
+              archivoInput.value = '';
+
+              var nombreArchivo = document.getElementById(archivoInput.id + '-nombre');
+              if (nombreArchivo) {
+                nombreArchivo.textContent = 'Ningún archivo seleccionado';
+                nombreArchivo.className = 'file-nombre';
+              }
+
+              msgBox.innerHTML = '';
+              cargarDocs();
+            } else {
+              var mensaje = res && res.error ? res.error : 'No se pudo subir el documento.';
+              msgBox.innerHTML = '<div class="error-msg"><strong>No se pudo subir el documento.</strong><br><br>' + escapeHtml(mensaje) + '</div>';
+            }
+
+          }).catch(function (err) {
+            console.error('Error en apiPost subirDocumento:', err);
+            btn.disabled = false;
+            btn.textContent = 'Subir documento';
+            msgBox.innerHTML = '<div class="error-msg"><strong>Error de conexión con el servidor.</strong><br><br>' + escapeHtml(err && err.message ? err.message : String(err)) + '</div>';
+          });
+
+        } catch (error) {
+          console.error('Error procesando archivo:', error);
+          btn.disabled = false;
+          btn.textContent = 'Subir documento';
+          msgBox.innerHTML = '<div class="error-msg"><strong>Error procesando el archivo.</strong><br><br>' + escapeHtml(error.message || error) + '</div>';
+        }
       };
+
+      reader.onerror = function () {
+        btn.disabled = false;
+        btn.textContent = 'Subir documento';
+        msgBox.innerHTML = '<div class="error-msg">No se pudo leer el archivo PDF.</div>';
+      };
+
       reader.readAsDataURL(file);
     };
   }
