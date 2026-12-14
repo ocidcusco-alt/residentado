@@ -176,6 +176,14 @@
   @keyframes toast-in { from { transform: translateY(-12px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
   .toast.exito { background: var(--verde-fondo); color: var(--verde); border: 1px solid rgba(47,158,104,0.3); }
   .toast.falla { background: var(--rojo-fondo); color: var(--rojo); border: 1px solid rgba(214,69,69,0.3); }
+
+  /* ---- Reclamos y sugerencias ---- */
+  details.desglose { background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio); margin-bottom: 10px; }
+  details.desglose summary { padding: 14px 18px; cursor: pointer; font-weight: 700; color: var(--azul-oscuro); }
+  details.desglose .desglose-cuerpo { padding: 0 18px 12px; }
+  .sug-item { border-top: 1px solid var(--borde); padding: 10px 0; font-size: 13.5px; line-height: 1.5; white-space: pre-line; }
+  .sug-item small { display: block; color: var(--gris); margin-top: 3px; }
+  .estado-box { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--superficie); border: 1px solid var(--borde); border-radius: var(--radio); padding: 14px 18px; margin-bottom: 18px; }
 </style>
 </head>
 <body>
@@ -189,10 +197,19 @@ var CONFIG = {
 };
 /***************************************************************************/
 
+// Categorías de la sección Documentos (deben coincidir con CATEGORIAS_DOC del backend)
+var CATEGORIAS_DOC = [
+  'Información de universidades con convenio',
+  'Documentos de residentes',
+  'Convenios',
+  'CONAREME',
+  'UNSAAC'
+];
+
 var state = {
   usuario: JSON.parse(localStorage.getItem('residentado_usuario') || 'null'),
   vista: 'menu',
-  residenteSeleccionado: null // dni del residente que el doctor está matriculando
+  residenteSeleccionado: null // dni del residente que se está matriculando
 };
 
 var app = document.getElementById('app');
@@ -221,6 +238,7 @@ function render() {
   else if (v === 'residentes-por-programa') renderResidentesPorPrograma();
   else if (v === 'reporte-cupos') renderReporteCupos();
   else if (v === 'documentos') renderDocumentos();
+  else if (v === 'sugerencias') renderSugerencias();
   else renderMenu();
 }
 
@@ -316,10 +334,11 @@ function renderMenu() {
   var items = [];
 
   if (rol === 'area_archivos') items.push({ vista: 'matricular', titulo: 'Matricular residentes', desc: 'Arma el horario de cualquier residente, mes a mes.' });
-  if (rol === 'area_archivos') items.push({ vista: 'documentos', titulo: 'Registrar archivos', desc: 'Sube documentos PDF públicos del residentado.' });
+  if (rol === 'area_archivos') items.push({ vista: 'documentos', titulo: 'Registrar archivos', desc: 'Sube documentos PDF públicos del residentado, por categoría.' });
   items.push({ vista: 'residentes-por-programa', titulo: 'Residentes por Programa', desc: 'Elige un programa y consulta quiénes están asignados, este mes.' });
   if (rol === 'doctor' || rol === 'area_archivos') items.push({ vista: 'reporte-cupos', titulo: 'Ver cupos', desc: 'Cupos internos y externos, ocupados y libres, próximos 12 meses.' });
-  if (rol === 'estudiante' || rol === 'doctor') items.push({ vista: 'documentos', titulo: 'Documentos', desc: 'Revisa los documentos publicados por el área correspondiente.' });
+  if (rol === 'estudiante' || rol === 'doctor') items.push({ vista: 'documentos', titulo: 'Documentos', desc: 'Revisa los documentos publicados, separados por categoría.' });
+  items.push({ vista: 'sugerencias', titulo: 'Reclamos y sugerencias', desc: rol === 'area_archivos' ? 'Consulta los mensajes y habilita o deshabilita el envío.' : 'Envía tus reclamos o sugerencias y consulta los ya enviados.' });
 
   var html = '<h2 class="pagina-titulo">¿Qué deseas hacer hoy?</h2><div class="menu-lista">';
   items.forEach(function (it) {
@@ -344,7 +363,12 @@ function renderMatricular() {
 
 function renderListaResidentes() {
   shell(backLink() + '<h2 class="section-title">Matricular residentes</h2><p class="section-sub">Busca un residente y arma o continúa su horario.</p>' +
-        '<div class="filtros"><input id="buscar-residente" placeholder="Buscar por nombre, DNI o programa…" style="min-width:280px" /></div>' +
+        '<div class="filtros">' +
+          '<input id="buscar-residente" placeholder="Buscar por nombre o DNI…" style="min-width:240px" />' +
+          '<select id="f-anio-mat"><option value="">Todos los años</option><option value="1">Año 1</option><option value="2">Año 2</option><option value="3">Año 3</option><option value="0">Aún no inician</option></select>' +
+          '<select id="f-prog-mat"><option value="">Todos los programas</option></select>' +
+          '<select id="f-origen-mat"><option value="">Interno y externo</option><option value="Interno">Interno</option><option value="Externo">Externo</option></select>' +
+        '</div>' +
         '<div id="mat-contenido" class="loading">Cargando…</div>');
 
   apiGet('getTodosLosResidentes', {}).then(function (res) {
@@ -353,14 +377,15 @@ function renderListaResidentes() {
     if (!res.residentes.length) { cont.innerHTML = '<div class="empty-state">No hay residentes registrados todavía.</div>'; return; }
 
     function pintar(lista) {
-      if (!lista.length) { cont.innerHTML = '<div class="empty-state">Ningún residente coincide con la búsqueda.</div>'; return; }
-      cont.innerHTML = '<div class="menu-lista">' + lista.map(function (r) {
+      cont.className = '';
+      if (!lista.length) { cont.innerHTML = '<div class="empty-state">Ningún residente coincide con los filtros.</div>'; return; }
+      cont.innerHTML = '<div class="menu-lista" style="margin-top:0">' + lista.map(function (r) {
         var badgeAnio = r.anioResidencia === 0
           ? '<span class="badge pend">' + escapeHtml(r.estadoTexto) + '</span>'
           : '<span class="badge ' + (r.completo ? 'ok' : 'pend') + '">Año ' + r.anioResidencia + ' — ' + r.registrados + '/' + r.total + '</span>';
         var badgeOrigen = r.origen === 'Externo' ? '<span class="badge pend" style="background:#FBEAEA;color:var(--rojo)">Externo</span>' : '';
         var desactivado = r.anioResidencia === 0 ? ' desactivado' : '';
-        return '<div class="menu-item' + desactivado + '" data-dni="' + r.dni + '" data-disponible="' + (r.anioResidencia !== 0) + '">' +
+        return '<div class="menu-item' + desactivado + '" data-dni="' + escapeHtml(r.dni) + '" data-disponible="' + (r.anioResidencia !== 0) + '">' +
           '<div class="texto"><h3>' + escapeHtml(r.nombre) + badgeAnio + badgeOrigen + '</h3><p>DNI ' + escapeHtml(r.dni) + ' · ' + escapeHtml(r.programaNombre) + '</p></div>' +
           '<div class="flecha">&rsaquo;</div></div>';
       }).join('') + '</div>';
@@ -370,14 +395,29 @@ function renderListaResidentes() {
       });
     }
 
-    pintar(res.residentes);
-    document.getElementById('buscar-residente').oninput = function (e) {
-      var q = e.target.value.trim().toLowerCase();
-      if (!q) { pintar(res.residentes); return; }
+    // Llenar el selector de programas con los que existen en la lista
+    var progs = {};
+    res.residentes.forEach(function (r) { progs[r.programaCodigo] = r.programaNombre; });
+    document.getElementById('f-prog-mat').innerHTML = '<option value="">Todos los programas</option>' +
+      Object.keys(progs).map(function (c) { return '<option value="' + escapeHtml(c) + '">' + escapeHtml(progs[c]) + '</option>'; }).join('');
+
+    function aplicarFiltros() {
+      var q = document.getElementById('buscar-residente').value.trim().toLowerCase();
+      var anio = document.getElementById('f-anio-mat').value;
+      var prog = document.getElementById('f-prog-mat').value;
+      var origen = document.getElementById('f-origen-mat').value;
       pintar(res.residentes.filter(function (r) {
-        return r.nombre.toLowerCase().indexOf(q) !== -1 || r.dni.indexOf(q) !== -1 || r.programaNombre.toLowerCase().indexOf(q) !== -1 || r.origen.toLowerCase().indexOf(q) !== -1;
+        if (anio !== '' && String(r.anioResidencia) !== anio) return false;
+        if (prog && r.programaCodigo !== prog) return false;
+        if (origen && r.origen !== origen) return false;
+        return !q || r.nombre.toLowerCase().indexOf(q) !== -1 || r.dni.indexOf(q) !== -1;
       }));
-    };
+    }
+    ['buscar-residente', 'f-anio-mat', 'f-prog-mat', 'f-origen-mat'].forEach(function (id) {
+      var el = document.getElementById(id);
+      el.oninput = aplicarFiltros; el.onchange = aplicarFiltros;
+    });
+    pintar(res.residentes);
   }).catch(function (err) {
     document.getElementById('mat-contenido').innerHTML = '<div class="error-msg">Error de conexión: ' + escapeHtml(err.message || err) + '</div>';
   });
@@ -438,6 +478,7 @@ function cargarHorarioResidente() {
         '<button class="secondary" id="btn-otro-residente" style="width:100%;margin-top:10px">Elegir otro residente</button>';
     }
 
+    cont.className = '';
     cont.innerHTML = '<div class="layout-matricula">' +
       '<div><h3 style="color:var(--azul-oscuro);font-size:15px;margin:0 0 10px">Historial — ' + escapeHtml(res.residente.nombre) + ' (Año ' + res.anioResidencia + ')</h3>' + historialHtml + '</div>' +
       '<div class="panel-lateral">' + panelHtml + '</div></div>';
@@ -488,8 +529,8 @@ function cargarHorarioResidente() {
 }
 
 // ==================================================================
-// RESIDENTES POR PROGRAMA (mes actual real, con flecha de mes siguiente
-// para prevenir el cambio, y filtro por año de residencia)
+// RESIDENTES POR PROGRAMA (mes actual real, flechas de mes, filtro por año)
+// Cada residente muestra de qué especialidad viene.
 // ==================================================================
 function mesConDelta(key, delta) {
   var y = parseInt(key.substring(0, 4), 10);
@@ -517,7 +558,7 @@ function renderResidentesPorPrograma() {
       var cont = document.getElementById('rpp-contenido');
       if (!res.ok) { cont.innerHTML = '<div class="error-msg">' + escapeHtml(res.error || 'Error al cargar.') + '</div>'; return; }
 
-      mesSeleccionado = res.mesActual.key; // fija el mes que devolvió el servidor, para poder navegar desde ahí
+      mesSeleccionado = res.mesActual.key;
       document.getElementById('mes-nav-label').textContent = res.mesActual.label;
       document.getElementById('rpp-sub').textContent = 'Elige un programa para ver quiénes están asignados en ' + res.mesActual.label + '.';
 
@@ -525,7 +566,10 @@ function renderResidentesPorPrograma() {
         if (!programa.ocupantes.length) return '<div class="empty-state">Sin residentes asignados en ' + escapeHtml(res.mesActual.label) + ' para este programa.</div>';
         return '<div class="esp-fila"><div class="esp-doctor">Doctor responsable: ' + escapeHtml(programa.doctorNombre || '—') + ' · Cupo ' + programa.ocupantes.length + '/' + programa.cupoMaximo + '</div>' +
           '<div class="estudiantes">' + programa.ocupantes.map(function (e) {
-            return '<span class="chip">' + escapeHtml(e.nombre) + ' · ' + escapeHtml(e.rotacion) + (e.anioResidencia ? ' · Año ' + escapeHtml(e.anioResidencia) : '') + '</span>';
+            return '<span class="chip">' + escapeHtml(e.nombre) +
+              (e.especialidad ? ' · de ' + escapeHtml(e.especialidad) : '') +
+              (e.origen === 'Externo' ? ' (hospital externo)' : '') +
+              ' · ' + escapeHtml(e.rotacion) + (e.anioResidencia ? ' · Año ' + escapeHtml(e.anioResidencia) : '') + '</span>';
           }).join('') + '</div></div>';
       }
 
@@ -546,13 +590,13 @@ function renderResidentesPorPrograma() {
   }
 
   document.getElementById('sel-anio-rpp').onchange = cargar;
-  document.getElementById('btn-mes-atras').onclick = function () { mesSeleccionado = mesConDelta(mesSeleccionado || mesSeleccionado, -1); cargar(); };
+  document.getElementById('btn-mes-atras').onclick = function () { mesSeleccionado = mesConDelta(mesSeleccionado, -1); cargar(); };
   document.getElementById('btn-mes-adelante').onclick = function () { mesSeleccionado = mesConDelta(mesSeleccionado, 1); cargar(); };
   cargar();
 }
 
 // ==================================================================
-// VER CUPOS — dos pestañas: Internos (por Programa) y Externos (por Institución)
+// VER CUPOS — dos pestañas: Internos (por Programa) y Externos
 // ==================================================================
 function renderReporteCupos() {
   shell(backLink() + '<h2 class="section-title">Ver cupos</h2>' +
@@ -624,15 +668,19 @@ function renderReporteCupos() {
 }
 
 // ==================================================================
-// DOCUMENTOS (carpeta "Archivos Públicos")
+// DOCUMENTOS — separados por categoría (botones-lista) y luego lista de PDFs
 // ==================================================================
 function renderDocumentos() {
   var esArea = rolNormalizado() === 'area_archivos';
+  var docs = [];
+  var catActual = null;
 
   var formHtml = '';
   if (esArea) {
     formHtml =
       '<div class="form-box"><h3>Subir documento (PDF)</h3><div id="doc-form-msg"></div>' +
+        '<label>Categoría</label><select id="doc-categoria"><option value="" selected disabled>Elige una categoría…</option>' +
+          CATEGORIAS_DOC.map(function (c) { return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>'; }).join('') + '</select>' +
         '<label>Programa (opcional)</label><input id="doc-programa" placeholder="Ej. NEF" />' +
         '<label>Mes (opcional, formato AAAA-MM)</label><input id="doc-mes" placeholder="Ej. 2026-10" />' +
         '<label>Título / descripción</label><input id="doc-titulo" placeholder="Ej. Comunicado general" />' +
@@ -642,133 +690,175 @@ function renderDocumentos() {
   }
 
   shell(backLink() + '<h2 class="section-title">Documentos</h2><p class="section-sub">Repositorio público de archivos PDF del residentado.</p>' + formHtml +
-        '<div class="filtros"><input id="f-programa" placeholder="Filtrar por programa" /><input id="f-mes" placeholder="Filtrar por mes (AAAA-MM)" /><button class="secondary" id="btn-filtrar">Filtrar</button></div>' +
         '<div id="doc-lista" class="loading">Cargando documentos…</div>');
   if (esArea) activarSelectorArchivo('doc-archivo');
 
-  function cargarDocs() {
-    var params = {};
-    var programa = document.getElementById('f-programa').value.trim();
-    var mes = document.getElementById('f-mes').value.trim();
-    if (programa) params.programa = programa;
-    if (mes) params.mes = mes;
+  function categoriasVisibles() {
+    var l = CATEGORIAS_DOC.slice();
+    if (docs.some(function (d) { return !d.categoria; })) l.push('Otros');
+    return l;
+  }
+  function docsDeCategoria(c) {
+    return docs.filter(function (d) { return c === 'Otros' ? !d.categoria : d.categoria === c; });
+  }
 
-    document.getElementById('doc-lista').innerHTML = '<div class="loading">Cargando documentos…</div>';
-    apiGet('getDocumentos', params).then(function (res) {
-      var cont = document.getElementById('doc-lista');
-      if (!res.ok) { cont.innerHTML = '<div class="error-msg">' + escapeHtml(res.error || 'Error al cargar.') + '</div>'; return; }
-      if (!res.documentos.length) { cont.innerHTML = '<div class="empty-state">No hay documentos que coincidan con el filtro.</div>'; return; }
-      cont.innerHTML = '<div class="doc-list">' + res.documentos.map(function (d) {
-        return '<div class="doc-card"><div><div class="titulo">' + escapeHtml(d.titulo) + '</div>' +
-          '<div class="meta">' + [d.programa, d.mes, 'Emitido: ' + d.fechaEmision].filter(Boolean).join(' · ') + '</div></div>' +
-          '<a class="link-btn" href="' + d.link + '" target="_blank" rel="noopener">Ver PDF</a></div>';
+  function pintar() {
+    var cont = document.getElementById('doc-lista');
+    cont.className = '';
+
+    // Vista 1: botones de categorías
+    if (!catActual) {
+      var cats = categoriasVisibles();
+      cont.innerHTML = '<div class="menu-lista" style="margin-top:0">' + cats.map(function (c, i) {
+        return '<div class="menu-item" data-cat="' + i + '"><div class="texto"><h3>' + escapeHtml(c) + '</h3><p>' + docsDeCategoria(c).length + ' documento(s)</p></div><div class="flecha">&rsaquo;</div></div>';
       }).join('') + '</div>';
+      cont.querySelectorAll('.menu-item').forEach(function (el) {
+        el.onclick = function () { catActual = cats[parseInt(el.getAttribute('data-cat'), 10)]; pintar(); };
+      });
+      return;
+    }
+
+    // Vista 2: lista de PDFs de la categoría elegida
+    cont.innerHTML = '<span class="back-link" id="doc-volver-cat">&larr; Todas las categorías</span>' +
+      '<h3 style="color:var(--azul-oscuro);margin:0 0 12px">' + escapeHtml(catActual) + '</h3>' +
+      '<div class="filtros"><input id="f-programa" placeholder="Filtrar por programa" /><input id="f-mes" placeholder="Filtrar por mes (AAAA-MM)" /></div>' +
+      '<div id="doc-items"></div>';
+    document.getElementById('doc-volver-cat').onclick = function () { catActual = null; pintar(); };
+
+    function pintarItems() {
+      var p = document.getElementById('f-programa').value.trim().toLowerCase();
+      var m = document.getElementById('f-mes').value.trim();
+      var lista = docsDeCategoria(catActual).filter(function (d) {
+        return (!p || d.programa.toLowerCase().indexOf(p) !== -1) && (!m || d.mes === m);
+      });
+      document.getElementById('doc-items').innerHTML = lista.length
+        ? '<div class="doc-list">' + lista.map(function (d) {
+            return '<div class="doc-card"><div><div class="titulo">' + escapeHtml(d.titulo) + '</div>' +
+              '<div class="meta">' + escapeHtml([d.programa, d.mes, 'Emitido: ' + d.fechaEmision].filter(Boolean).join(' · ')) + '</div></div>' +
+              '<a class="link-btn" href="' + escapeHtml(d.link) + '" target="_blank" rel="noopener">Ver PDF</a></div>';
+          }).join('') + '</div>'
+        : '<div class="empty-state">No hay documentos en esta categoría.</div>';
+    }
+    document.getElementById('f-programa').oninput = pintarItems;
+    document.getElementById('f-mes').oninput = pintarItems;
+    pintarItems();
+  }
+
+  function cargarDocs() {
+    apiGet('getDocumentos', {}).then(function (res) {
+      if (!res.ok) { document.getElementById('doc-lista').innerHTML = '<div class="error-msg">' + escapeHtml(res.error || 'Error al cargar.') + '</div>'; return; }
+      docs = res.documentos;
+      pintar();
     }).catch(function (err) {
       document.getElementById('doc-lista').innerHTML = '<div class="error-msg">Error de conexión: ' + escapeHtml(err.message || err) + '</div>';
     });
   }
-
-  document.getElementById('btn-filtrar').onclick = cargarDocs;
   cargarDocs();
 
   if (esArea) {
     document.getElementById('btn-subir-doc').onclick = function () {
+      var categoria = document.getElementById('doc-categoria').value;
       var programa = document.getElementById('doc-programa').value.trim();
       var mes = document.getElementById('doc-mes').value.trim();
       var titulo = document.getElementById('doc-titulo').value.trim();
       var fecha = document.getElementById('doc-fecha').value;
       var archivoInput = document.getElementById('doc-archivo');
       var msgBox = document.getElementById('doc-form-msg');
-
       msgBox.innerHTML = '';
 
-      if (!titulo || !fecha || !archivoInput.files.length) {
-        msgBox.innerHTML = '<div class="error-msg">Completa título, fecha de emisión y selecciona un PDF.</div>';
-        return;
-      }
-
+      if (!categoria || !titulo || !fecha || !archivoInput.files.length) { msgBox.innerHTML = '<div class="error-msg">Completa categoría, título, fecha de emisión y selecciona un PDF.</div>'; return; }
       var file = archivoInput.files[0];
-
-      if (file.type !== 'application/pdf') {
-        msgBox.innerHTML = '<div class="error-msg">Solo se permiten archivos PDF.</div>';
-        return;
-      }
+      if (file.type !== 'application/pdf') { msgBox.innerHTML = '<div class="error-msg">Solo se permiten archivos PDF.</div>'; return; }
 
       var reader = new FileReader();
-
       reader.onload = function () {
+        var base64 = reader.result.split(',')[1];
         var btn = document.getElementById('btn-subir-doc');
-        btn.disabled = true;
-        btn.textContent = 'Subiendo...';
-
-        try {
-          var resultado = reader.result;
-          if (!resultado || resultado.indexOf(',') === -1) {
-            throw new Error('No se pudo convertir el PDF para enviarlo.');
-          }
-
-          var base64 = resultado.split(',')[1];
-          if (!base64) {
-            throw new Error('El PDF no contiene datos válidos.');
-          }
-
-          apiPost('subirDocumento', {
-            programa: programa,
-            mes: mes,
-            titulo: titulo,
-            fechaEmision: fecha,
-            dniArea: state.usuario.dni,
-            fileBase64: base64,
-            fileName: file.name,
-            mimeType: 'application/pdf'
-          }).then(function (res) {
-
-            console.log('Respuesta subirDocumento:', res);
-
-            btn.disabled = false;
-            btn.textContent = 'Subir documento';
-
-            if (res && res.ok === true) {
-              mostrarToast('Documento subido correctamente.', 'exito');
-              archivoInput.value = '';
-
-              var nombreArchivo = document.getElementById(archivoInput.id + '-nombre');
-              if (nombreArchivo) {
-                nombreArchivo.textContent = 'Ningún archivo seleccionado';
-                nombreArchivo.className = 'file-nombre';
-              }
-
-              msgBox.innerHTML = '';
-              cargarDocs();
-            } else {
-              var mensaje = res && res.error ? res.error : 'No se pudo subir el documento.';
-              msgBox.innerHTML = '<div class="error-msg"><strong>No se pudo subir el documento.</strong><br><br>' + escapeHtml(mensaje) + '</div>';
-            }
-
-          }).catch(function (err) {
-            console.error('Error en apiPost subirDocumento:', err);
-            btn.disabled = false;
-            btn.textContent = 'Subir documento';
-            msgBox.innerHTML = '<div class="error-msg"><strong>Error de conexión con el servidor.</strong><br><br>' + escapeHtml(err && err.message ? err.message : String(err)) + '</div>';
-          });
-
-        } catch (error) {
-          console.error('Error procesando archivo:', error);
-          btn.disabled = false;
-          btn.textContent = 'Subir documento';
-          msgBox.innerHTML = '<div class="error-msg"><strong>Error procesando el archivo.</strong><br><br>' + escapeHtml(error.message || error) + '</div>';
-        }
+        btn.disabled = true; btn.textContent = 'Subiendo...';
+        apiPost('subirDocumento', { categoria: categoria, programa: programa, mes: mes, titulo: titulo, fechaEmision: fecha, dniArea: state.usuario.dni, fileBase64: base64, fileName: file.name, mimeType: file.type }).then(function (res) {
+          btn.disabled = false; btn.textContent = 'Subir documento';
+          if (res.ok) {
+            mostrarToast('Documento subido correctamente.', 'exito'); archivoInput.value = '';
+            document.getElementById('doc-archivo-nombre').textContent = 'Ningún archivo seleccionado';
+            document.getElementById('doc-archivo-nombre').className = 'file-nombre';
+            cargarDocs();
+          } else msgBox.innerHTML = '<div class="error-msg">' + escapeHtml(res.error || 'No se pudo subir el documento.') + '</div>';
+        }).catch(function (err) {
+          btn.disabled = false; btn.textContent = 'Subir documento';
+          msgBox.innerHTML = '<div class="error-msg">Error de conexión: ' + escapeHtml(err.message || err) + '</div>';
+        });
       };
-
-      reader.onerror = function () {
-        btn.disabled = false;
-        btn.textContent = 'Subir documento';
-        msgBox.innerHTML = '<div class="error-msg">No se pudo leer el archivo PDF.</div>';
-      };
-
       reader.readAsDataURL(file);
     };
   }
+}
+
+// ==================================================================
+// RECLAMOS Y SUGERENCIAS
+// - Residentes y doctores: envían y consultan (anónimo).
+// - area_archivos: consulta y habilita/deshabilita el envío.
+// ==================================================================
+function renderSugerencias() {
+  var esArea = rolNormalizado() === 'area_archivos';
+  shell(backLink() + '<h2 class="section-title">Reclamos y sugerencias</h2><p class="section-sub">Los mensajes se muestran de forma anónima.</p><div id="sug-contenido" class="loading">Cargando…</div>');
+
+  function cargar() {
+    Promise.all([apiGet('getEstadoSugerencias', {}), apiGet('getSugerencias', {})]).then(function (r) {
+      var activo = r[0].activo, lista = r[1];
+      var cont = document.getElementById('sug-contenido');
+      if (!lista.ok) { cont.innerHTML = '<div class="error-msg">' + escapeHtml(lista.error || 'Error al cargar.') + '</div>'; return; }
+      cont.className = '';
+
+      var arriba = '';
+      if (esArea) {
+        arriba = '<div class="estado-box"><div><strong>Envío de sugerencias: ' + (activo ? 'HABILITADO' : 'DESHABILITADO') + '</strong>' +
+          '<div class="panel-sub" style="margin:2px 0 0">Los residentes y doctores ' + (activo ? 'pueden' : 'no pueden') + ' enviar nuevos mensajes.</div></div>' +
+          '<button class="secondary" id="btn-toggle-sug">' + (activo ? 'Deshabilitar' : 'Habilitar') + '</button></div>';
+      } else if (activo) {
+        arriba = '<div class="form-box"><h3>Nuevo mensaje</h3><div id="sug-msg"></div>' +
+          '<label>Tipo</label><select id="sug-tipo"><option value="Sugerencia">Sugerencia</option><option value="Reclamo">Reclamo</option></select>' +
+          '<label>Mensaje</label><textarea id="sug-texto" rows="4" maxlength="1000" placeholder="Escribe aquí…"></textarea>' +
+          '<button class="primary" id="btn-enviar-sug">Enviar</button></div>';
+      } else {
+        arriba = '<div class="empty-state" style="margin-bottom:18px">El envío de reclamos y sugerencias está deshabilitado por ahora.</div>';
+      }
+
+      function bloque(tipo, titulo) {
+        var items = lista.items.filter(function (i) { return i.tipo === tipo; });
+        return '<details class="desglose"><summary>' + titulo + ' (' + items.length + ')</summary><div class="desglose-cuerpo">' +
+          (items.length
+            ? items.map(function (i) { return '<div class="sug-item">' + escapeHtml(i.texto) + '<small>' + escapeHtml(i.fecha) + '</small></div>'; }).join('')
+            : '<div class="empty-state" style="margin-top:6px">Aún no hay registros.</div>') +
+          '</div></details>';
+      }
+      cont.innerHTML = arriba + bloque('Sugerencia', 'Sugerencias') + bloque('Reclamo', 'Reclamos');
+
+      var tg = document.getElementById('btn-toggle-sug');
+      if (tg) tg.onclick = function () {
+        apiPost('setSugerenciasActivas', { dniRegistrador: state.usuario.dni, activo: !activo }).then(function (x) {
+          mostrarToast(x.ok ? x.mensaje : x.error, x.ok ? 'exito' : 'error'); cargar();
+        }).catch(function (e) { mostrarToast('Error de conexión: ' + (e.message || e), 'error'); });
+      };
+
+      var env = document.getElementById('btn-enviar-sug');
+      if (env) env.onclick = function () {
+        var texto = document.getElementById('sug-texto').value.trim();
+        var msg = document.getElementById('sug-msg');
+        if (!texto) { msg.innerHTML = '<div class="error-msg">Escribe tu mensaje.</div>'; return; }
+        env.disabled = true; env.textContent = 'Enviando...';
+        apiPost('enviarSugerencia', { dni: state.usuario.dni, tipo: document.getElementById('sug-tipo').value, texto: texto }).then(function (x) {
+          if (x.ok) { mostrarToast(x.mensaje, 'exito'); cargar(); }
+          else { env.disabled = false; env.textContent = 'Enviar'; msg.innerHTML = '<div class="error-msg">' + escapeHtml(x.error) + '</div>'; }
+        }).catch(function (e) {
+          env.disabled = false; env.textContent = 'Enviar';
+          msg.innerHTML = '<div class="error-msg">Error de conexión: ' + escapeHtml(e.message || e) + '</div>';
+        });
+      };
+    }).catch(function (err) {
+      document.getElementById('sug-contenido').innerHTML = '<div class="error-msg">Error de conexión: ' + escapeHtml(err.message || err) + '</div>';
+    });
+  }
+  cargar();
 }
 
 render();
